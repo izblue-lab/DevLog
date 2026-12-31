@@ -46,6 +46,22 @@
       width: 100%;
       height: 100%;
     }
+    .stage.vertical-mode .top-bar {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 12px 14px;
+    }
+    .stage.vertical-mode .brand-wordmark {
+      font-size: 11px;
+    }
+    .stage.vertical-mode .chapter-readout {
+      font-size: 10px;
+    }
+    .stage.vertical-mode .sound-unlock {
+      bottom: 64px;
+      left: 14px;
+    }
     canvas#artCanvas {
       display: block;
       width: 100%; height: 100%;
@@ -4997,7 +5013,7 @@
   function getLogicalPoint(e) {
     const rect = canvas.getBoundingClientRect();
     if (isVerticalMode) {
-      const scale = 0.66;
+      const scale = 0.64;
       const fgX = (720 - W * scale) / 2;
       const fgY = (1280 - H * scale) / 2;
       const vx = ((e.clientX - rect.left) / rect.width) * 720;
@@ -5256,16 +5272,45 @@
     if (isVerticalMode) {
       const rw = 720;
       const rh = 1280;
-      const scale = 0.66;
+      const scale = 0.64;
       const fgW = W * scale;
       const fgH = H * scale;
       const fgX = (rw - fgW) / 2;
       const fgY = (rh - fgH) / 2;
 
-      // Seamlessly extend top sky and bottom ground/water of the active scene
-      ctx.drawImage(sceneCanvas, 0, 2, W, 2, fgX, 0, fgW, fgY + 2);
-      ctx.drawImage(sceneCanvas, 0, H - 4, W, 2, fgX, fgY + fgH - 2, fgW, rh - (fgY + fgH) + 2);
+      // Smooth scene-matched vertical sky & ground gradients (zero stripe artifacts)
+      const is2027 = (styleA === 1 && !wiping) || (wiping && styleB === 1 && wipeProgress > 0.5);
+      const skyTop = is2027 ? '#c98845' : '#091120';
+      const skyEdge = is2027 ? '#dfaa68' : '#12213b';
+      const groundEdge = is2027 ? '#191815' : '#111722';
+      const groundBot = is2027 ? '#0d0c0b' : '#080b10';
+
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, fgY + 60);
+      skyGrad.addColorStop(0, skyTop);
+      skyGrad.addColorStop(1, skyEdge);
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, rw, fgY + 60);
+
+      const gndGrad = ctx.createLinearGradient(0, fgY + fgH - 60, 0, rh);
+      gndGrad.addColorStop(0, groundEdge);
+      gndGrad.addColorStop(1, groundBot);
+      ctx.fillStyle = gndGrad;
+      ctx.fillRect(0, fgY + fgH - 60, rw, rh - (fgY + fgH - 60));
+
       ctx.drawImage(sceneCanvas, fgX, fgY, fgW, fgH);
+
+      // Soft feathered blend at top and bottom edges of the 16:9 scene
+      const topFeather = ctx.createLinearGradient(0, fgY, 0, fgY + 96);
+      topFeather.addColorStop(0, skyEdge);
+      topFeather.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topFeather;
+      ctx.fillRect(0, fgY, rw, 96);
+
+      const botFeather = ctx.createLinearGradient(0, fgY + fgH - 96, 0, fgY + fgH);
+      botFeather.addColorStop(0, 'rgba(0,0,0,0)');
+      botFeather.addColorStop(1, groundEdge);
+      ctx.fillStyle = botFeather;
+      ctx.fillRect(0, fgY + fgH - 96, rw, 96);
 
       if (recording.active) {
         drawCanvasBrandStamp(ctx);
