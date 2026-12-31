@@ -594,6 +594,10 @@
               </svg>
               <span>체험형 웹 카드 저장 (.html)</span>
             </button>
+            <select class="field-input" id="videoAspectSelect" aria-label="영상 비율 선택" style="margin-bottom:2px;">
+              <option value="16:9">16:9 가로형 (기본)</option>
+              <option value="9:16">9:16 세로형 (릴스 · 쇼츠 · 클립)</option>
+            </select>
             <button type="button" class="panel-btn panel-btn-video" id="exportVideoBtn">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
@@ -4792,7 +4796,19 @@
       bgVideoEl.play().catch(() => {});
     }
 
-    const videoStream = canvas.captureStream(30);
+    const isVertical = document.getElementById('videoAspectSelect')?.value === '9:16';
+    let captureTarget = canvas;
+    let recCanvas = null;
+    let recCtx = null;
+    if (isVertical) {
+      recCanvas = document.createElement('canvas');
+      recCanvas.width = 720;
+      recCanvas.height = 1280;
+      recCtx = recCanvas.getContext('2d');
+      captureTarget = recCanvas;
+    }
+
+    const videoStream = captureTarget.captureStream(30);
     const tracks = [...videoStream.getVideoTracks()];
     if (audio.recordDest && audio.recordDest.stream) {
       tracks.push(...audio.recordDest.stream.getAudioTracks());
@@ -4815,6 +4831,9 @@
     }
 
     recording.active = true;
+    recording.vertical = isVertical;
+    recording.recCanvas = recCanvas;
+    recording.recCtx = recCtx;
     recording.cancelled = false;
     recording.elapsed = 0;
     recording.wipeStarted = false;
@@ -5196,6 +5215,39 @@
 
     // Celebratory balloon confetti overlay (renders smoothly over scene & recorded card)
     updateAndDrawConfetti(ctx, (paused && !recording.active) ? 0 : dt);
+
+    // If 9:16 vertical export is active, composite 16:9 stage onto 720x1280 vertical canvas
+    if (recording.active && recording.vertical && recording.recCtx) {
+      const rctx = recording.recCtx;
+      const rw = 720;
+      const rh = 1280;
+      rctx.fillStyle = '#0b0a09';
+      rctx.fillRect(0, 0, rw, rh);
+      rctx.save();
+      rctx.globalAlpha = 0.22;
+      const bgScale = rh / H;
+      const bgW = W * bgScale;
+      rctx.drawImage(canvas, (rw - bgW) / 2, 0, bgW, rh);
+      rctx.restore();
+      rctx.fillStyle = 'rgba(11, 10, 9, 0.45)';
+      rctx.fillRect(0, 0, rw, rh);
+
+      const fgW = rw;
+      const fgH = Math.round(rw * 9 / 16);
+      const fgY = Math.round((rh - fgH) / 2);
+      rctx.drawImage(canvas, 0, fgY, fgW, fgH);
+      rctx.strokeStyle = 'rgba(244, 241, 234, 0.18)';
+      rctx.lineWidth = 2;
+      rctx.strokeRect(1, fgY, rw - 2, fgH);
+
+      rctx.fillStyle = 'rgba(244, 241, 234, 0.85)';
+      rctx.font = '700 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+      rctx.textAlign = 'center';
+      rctx.fillText('2027 TIGER NEW YEAR CARD', rw / 2, fgY - 42);
+      rctx.fillStyle = 'rgba(232, 85, 62, 0.92)';
+      rctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+      rctx.fillText('Log-In Lab', rw / 2, fgY + fgH + 54);
+    }
 
     // Update procedural Web Audio engine
     audio.update(dt, styleA, styleB, wiping ? wipeProgress : 0, state.wheelAngle, paused && !recording.active);
