@@ -36,32 +36,6 @@
       overflow: hidden;
       cursor: pointer;
     }
-    .stage.vertical-mode {
-      width: min(100%, calc((100vh - 24px) * 9 / 16));
-      height: min(calc(100vh - 24px), calc(100vw * 16 / 9));
-      aspect-ratio: 9 / 16;
-      background: #0b0a09;
-    }
-    .stage.vertical-mode canvas#artCanvas {
-      width: 100%;
-      height: 100%;
-    }
-    .stage.vertical-mode .top-bar {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 4px;
-      padding: 12px 14px;
-    }
-    .stage.vertical-mode .brand-wordmark {
-      font-size: 11px;
-    }
-    .stage.vertical-mode .chapter-readout {
-      font-size: 10px;
-    }
-    .stage.vertical-mode .sound-unlock {
-      bottom: 64px;
-      left: 14px;
-    }
     canvas#artCanvas {
       display: block;
       width: 100%; height: 100%;
@@ -620,10 +594,6 @@
               </svg>
               <span>체험형 웹 카드 저장 (.html)</span>
             </button>
-            <select class="field-input" id="videoAspectSelect" aria-label="영상 비율 선택" style="margin-bottom:2px;">
-              <option value="16:9">16:9 가로형 (기본)</option>
-              <option value="9:16">9:16 세로형 (릴스 · 쇼츠 · 클립)</option>
-            </select>
             <button type="button" class="panel-btn panel-btn-video" id="exportVideoBtn">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
@@ -3749,22 +3719,11 @@
     segFills.push(fill);
   }
 
-  let isVerticalMode = false;
-  const sceneCanvas = document.createElement('canvas');
-  sceneCanvas.width = W;
-  sceneCanvas.height = H;
-  const sceneCtx = sceneCanvas.getContext('2d');
-
   // Crisp HiDPI backing resolution
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (isVerticalMode) {
-      canvas.width = Math.round(720 * dpr);
-      canvas.height = Math.round(1280 * dpr);
-    } else {
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-    }
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   resizeCanvas();
@@ -4815,14 +4774,9 @@
     closeBalloonPopup();
     if (paused) togglePause();
 
-    // Lock clean HD canvas resolution before captureStream for stutter-free 30fps encoding
-    if (isVerticalMode) {
-      canvas.width = 720;
-      canvas.height = 1280;
-    } else {
-      canvas.width = W;
-      canvas.height = H;
-    }
+    // Lock clean 1280x720 HD canvas resolution before captureStream for stutter-free 30fps encoding
+    canvas.width = W;
+    canvas.height = H;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     // Reset scripted timeline to Scene 1 (2026)
@@ -4862,7 +4816,6 @@
 
     recording.active = true;
     recording.cancelled = false;
-    recording.startTime = performance.now();
     recording.elapsed = 0;
     recording.wipeStarted = false;
     recording.popped = false;
@@ -4928,22 +4881,6 @@
     }
   }
 
-  const videoAspectSelect = document.getElementById('videoAspectSelect');
-  if (videoAspectSelect) {
-    const syncStageAspect = () => {
-      isVerticalMode = videoAspectSelect.value === '9:16';
-      const stageEl = document.getElementById('stage');
-      if (stageEl) {
-        stageEl.classList.toggle('vertical-mode', isVerticalMode);
-      }
-      if (!recording.active) resizeCanvas();
-    };
-    videoAspectSelect.addEventListener('change', (e) => {
-      e.stopPropagation();
-      syncStageAspect();
-    });
-    syncStageAspect();
-  }
   if (exportHtmlBtn) {
     exportHtmlBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5013,17 +4950,6 @@
 
   function getLogicalPoint(e) {
     const rect = canvas.getBoundingClientRect();
-    if (isVerticalMode) {
-      const scale = 0.64;
-      const fgX = (720 - W * scale) / 2;
-      const fgY = (1280 - H * scale) / 2;
-      const vx = ((e.clientX - rect.left) / rect.width) * 720;
-      const vy = ((e.clientY - rect.top) / rect.height) * 1280;
-      return {
-        x: (vx - fgX) / scale,
-        y: (vy - fgY) / scale
-      };
-    }
     return {
       x: ((e.clientX - rect.left) / rect.width) * W,
       y: ((e.clientY - rect.top) / rect.height) * H
@@ -5158,9 +5084,9 @@
       }
 
       if (recording.active) {
-        // Scripted 11.5s wall-clock timeline (prevents slow-down when FPS < 20):
+        // Scripted 11.5s timeline:
         // 0.0-4.0s: Scene 1 (2026) | 4.0-5.5s: Torn-Paper Wipe (1.5s) | 5.5-7.5s: Scene 2 (2027 + Balloon) | 7.5-11.5s: Auto Pop + Card (4.0s)
-        recording.elapsed = Math.max(0, (ts - recording.startTime) / 1000);
+        recording.elapsed += dt;
         const e = recording.elapsed;
         const tWipeEnd = REC_S1_DUR + REC_WIPE_DUR;
         const tPop = tWipeEnd + REC_WAIT_POP;
@@ -5257,68 +5183,19 @@
       else segFills[i].style.width = '0%';
     }
 
-    // Render frame onto 1280x720 sceneCanvas first
-    sceneCtx.setTransform(1, 0, 0, 1, 0, 0);
-    renderTornSplit(sceneCtx, styleA, styleB, wiping ? wipeProgress : 0, state, textures);
+    // Render frame (either single style or live torn-paper split between Style N & Style N+1)
+    renderTornSplit(ctx, styleA, styleB, wiping ? wipeProgress : 0, state, textures);
 
+    // Bake subtle brand seal & animated balloon popup card into canvas during video export
     if (recording.active) {
-      if (!isVerticalMode) drawCanvasBrandStamp(sceneCtx);
+      drawCanvasBrandStamp(ctx);
       if (recording.popupActive) {
-        drawCanvasBalloonCard(sceneCtx, recording.popupElapsed, recording.popupMsg, recording.popupSign);
+        drawCanvasBalloonCard(ctx, recording.popupElapsed, recording.popupMsg, recording.popupSign);
       }
     }
 
-    updateAndDrawConfetti(sceneCtx, (paused && !recording.active) ? 0 : dt);
-
-    if (isVerticalMode) {
-      const rw = 720;
-      const rh = 1280;
-      const scale = 0.64;
-      const fgW = W * scale;
-      const fgH = H * scale;
-      const fgX = (rw - fgW) / 2;
-      const fgY = (rh - fgH) / 2;
-
-      // Smooth scene-matched vertical sky & ground gradients (zero stripe artifacts)
-      const is2027 = (styleA === 1 && !wiping) || (wiping && styleB === 1 && wipeProgress > 0.5);
-      const skyTop = is2027 ? '#c98845' : '#091120';
-      const skyEdge = is2027 ? '#dfaa68' : '#12213b';
-      const groundEdge = is2027 ? '#191815' : '#111722';
-      const groundBot = is2027 ? '#0d0c0b' : '#080b10';
-
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, fgY + 60);
-      skyGrad.addColorStop(0, skyTop);
-      skyGrad.addColorStop(1, skyEdge);
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, rw, fgY + 60);
-
-      const gndGrad = ctx.createLinearGradient(0, fgY + fgH - 60, 0, rh);
-      gndGrad.addColorStop(0, groundEdge);
-      gndGrad.addColorStop(1, groundBot);
-      ctx.fillStyle = gndGrad;
-      ctx.fillRect(0, fgY + fgH - 60, rw, rh - (fgY + fgH - 60));
-
-      ctx.drawImage(sceneCanvas, fgX, fgY, fgW, fgH);
-
-      // Soft feathered blend at top and bottom edges of the 16:9 scene
-      const topFeather = ctx.createLinearGradient(0, fgY, 0, fgY + 96);
-      topFeather.addColorStop(0, skyEdge);
-      topFeather.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = topFeather;
-      ctx.fillRect(0, fgY, rw, 96);
-
-      const botFeather = ctx.createLinearGradient(0, fgY + fgH - 96, 0, fgY + fgH);
-      botFeather.addColorStop(0, 'rgba(0,0,0,0)');
-      botFeather.addColorStop(1, groundEdge);
-      ctx.fillStyle = botFeather;
-      ctx.fillRect(0, fgY + fgH - 96, rw, 96);
-
-      if (recording.active) {
-        drawCanvasBrandStamp(ctx);
-      }
-    } else {
-      ctx.drawImage(sceneCanvas, 0, 0, W, H);
-    }
+    // Celebratory balloon confetti overlay (renders smoothly over scene & recorded card)
+    updateAndDrawConfetti(ctx, (paused && !recording.active) ? 0 : dt);
 
     // Update procedural Web Audio engine
     audio.update(dt, styleA, styleB, wiping ? wipeProgress : 0, state.wheelAngle, paused && !recording.active);
