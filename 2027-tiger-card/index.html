@@ -4862,6 +4862,7 @@
 
     recording.active = true;
     recording.cancelled = false;
+    recording.startTime = performance.now();
     recording.elapsed = 0;
     recording.wipeStarted = false;
     recording.popped = false;
@@ -5157,9 +5158,9 @@
       }
 
       if (recording.active) {
-        // Scripted 11.5s timeline:
+        // Scripted 11.5s wall-clock timeline (prevents slow-down when FPS < 20):
         // 0.0-4.0s: Scene 1 (2026) | 4.0-5.5s: Torn-Paper Wipe (1.5s) | 5.5-7.5s: Scene 2 (2027 + Balloon) | 7.5-11.5s: Auto Pop + Card (4.0s)
-        recording.elapsed += dt;
+        recording.elapsed = Math.max(0, (ts - recording.startTime) / 1000);
         const e = recording.elapsed;
         const tWipeEnd = REC_S1_DUR + REC_WIPE_DUR;
         const tPop = tWipeEnd + REC_WAIT_POP;
